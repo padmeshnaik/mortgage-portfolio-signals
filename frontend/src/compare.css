@@ -1,0 +1,237 @@
+.cmp .panel {
+  overflow: visible;
+}
+.cmp-stats,
+.cmp-panels {
+  display: grid;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+.cmp-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 18px 22px;
+}
+.cmp-stats dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+.cmp-stats dd {
+  font-size: clamp(18px, 1.5vw, 23px);
+  font-weight: 640;
+  letter-spacing: -0.5px;
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+  color: #17334e;
+}
+.cmp-stats dt {
+  margin-top: 0;
+}
+.cmp-panels {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+.cmp-block {
+  padding: 21px;
+  min-width: 0;
+}
+.cmp-block h2 {
+  font-size: 17px;
+  text-wrap: balance;
+}
+.cmp-line,
+.cmp-legend div,
+.cmp-slider {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cmp-formula {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+.cmp-formula button {
+  color: #47637a;
+  padding: 2px;
+}
+.cmp-formula [role='tooltip'] {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 5px);
+  right: -12px;
+  width: min(245px, 65vw);
+  font-size: 12px;
+  font-weight: 450;
+  letter-spacing: normal;
+  line-height: 1.55;
+  padding: 12px;
+  color: white;
+  background: #132d49;
+  box-shadow: 0 5px 14px #10254025;
+  border-radius: 7px;
+}
+.cmp-bars {
+  display: grid;
+  gap: 22px;
+  margin: 27px 0 22px;
+  font-size: 13px;
+}
+.cmp-track {
+  height: 12px;
+  margin-top: 8px;
+  background: #eef2f7;
+  border-radius: 3px;
+  position: relative;
+}
+.cmp-track span,
+.cmp-track i {
+  position: absolute;
+  height: 100%;
+  border-radius: 3px;
+}
+.cmp-track i {
+  border-left: 1px solid #495f75;
+}
+.cmp-chart {
+  padding: 36px 18px 27px 74px;
+}
+.cmp-plot {
+  height: 171px;
+  position: relative;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.cmp-plot svg {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  overflow: visible;
+}
+.cmp-plot small,
+.cmp-tick span,
+.cmp-current b {
+  position: absolute;
+  font-size: 11px;
+  color: #435a73;
+}
+.cmp-plot small {
+  top: calc(100% + 5px);
+  transform: translateX(-50%);
+}
+.cmp-tick,
+.cmp-zero {
+  position: absolute;
+  width: 100%;
+  border-top: 1px solid #dfe5eb;
+}
+.cmp-zero {
+  border-color: #a6b4c6;
+}
+.cmp-tick span {
+  right: calc(100% + 8px);
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+.cmp-current {
+  position: absolute;
+  top: -6px;
+  bottom: 0;
+  border-left: 1.5px dashed #475e76;
+}
+.cmp-current b {
+  bottom: 100%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.cmp-plot i {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid white;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.cmp-slider {
+  font-size: 12px;
+  font-weight: 600;
+  margin: 4px 0 12px;
+}
+.cmp-slider input {
+  flex: 1;
+  min-width: 70px;
+  accent-color: #087870;
+}
+.cmp-legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 24px;
+  font-size: 12px;
+}
+.cmp-legend span {
+  border-left: 4px solid;
+  padding-left: 7px;
+}
+.cmp .cmp-explain {
+  margin: 8px 0 14px;
+}
+.cmp details {
+  margin-top: 16px;
+}
+.cmp summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #086e66;
+  font-size: 13px;
+}
+.cmp details .scroll-table {
+  margin-top: 12px;
+}
+.cmp-highlight {
+  background: #e4f5f2;
+}
+.cmp .notice {
+  margin-bottom: 18px;
+}
+@media (min-width: 721px) {
+  .cmp-stats div:first-child .cmp-formula [role='tooltip'],
+  .cmp-explain .cmp-formula:first-child [role='tooltip'] {
+    left: -40px;
+    right: auto;
+  }
+}
+@media (max-width: 1180px) {
+  .cmp-panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cmp-bars {
+    gap: 16px;
+    margin: 16px 0;
+  }
+}
+@media (max-width: 720px) {
+  .cmp-stats {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .cmp-stats dd {
+    margin-top: 0;
+  }
+  .cmp-block,
+  .cmp-stats {
+    padding: 15px;
+  }
+  .cmp-legend {
+    grid-template-columns: 1fr;
+  }
+  .cmp-formula [role='tooltip'] {
+    position: fixed;
+    top: auto;
+    bottom: 24px;
+    width: auto;
+    left: 18px;
+    right: 18px;
+    z-index: 50;
+  }
+}

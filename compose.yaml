@@ -1,0 +1,168 @@
+x-postgres: &postgres
+  image: postgres:17-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d $$POSTGRES_DB"]
+    interval: 3s
+    timeout: 3s
+    retries: 30
+  volumes:
+    - ./scripts/init-db.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+
+x-python: &python
+  build:
+    context: ./backend
+    target: development
+  volumes:
+    - ./backend/src:/app/src:ro
+    - ./backend/tests:/app/tests:ro
+    - ./backend/migrations:/app/migrations:ro
+  networks: [storage]
+
+x-executor: &executor
+  <<: *python
+  image: risklens-local:development
+  networks: [storage, broker]
+  restart: unless-stopped
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
+  environment:
+    RISKLENS_DB_HOST: db
+    RISKLENS_WRITER_PASSWORD: ${WRITER_PASSWORD}
+    RISKLENS_BROKER_URL: redis://redis:6379/0
+
+services:
+  redis:
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    networks: [broker]
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    mem_limit: 128m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  db:
+    <<: *postgres
+    networks: [storage]
+    environment:
+      POSTGRES_DB: risklens
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/init-local.ps1}
+      MIGRATOR_PASSWORD: ${MIGRATOR_PASSWORD:?Run scripts/init-local.ps1}
+      WRITER_PASSWORD: ${WRITER_PASSWORD:?Run scripts/init-local.ps1}
+      APP_PASSWORD: ${APP_PASSWORD:?Run scripts/init-local.ps1}
+    volumes:
+      - ./scripts/init-db.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+      - pgdata:/var/lib/postgresql/data
+
+  migrate:
+    <<: *python
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      RISKLENS_DB_HOST: db
+      RISKLENS_MIGRATOR_PASSWORD: ${MIGRATOR_PASSWORD}
+    command: ["alembic", "upgrade", "head"]
+
+  seed:
+    <<: *python
+    volumes:
+      - ./backend/src:/app/src:ro
+      - monthly:/var/lib/risklens/monthly
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      RISKLENS_DB_HOST: db
+      RISKLENS_WRITER_PASSWORD: ${WRITER_PASSWORD}
+    command: ["python", "-m", "risklens.cli", "seed-demo", "--seed", "42"]
+
+  worker:
+    <<: *executor
+    mem_limit: 512m
+    cpus: 1
+    stop_grace_period: 55s
+    command: ["celery", "-A", "risklens.experiments.tasks:app", "worker", "--loglevel=INFO", "--concurrency=1", "--without-gossip", "--without-mingle"]
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A risklens.experiments.tasks:app inspect ping -d celery@$$HOSTNAME --timeout=3"]
+      interval: 30s
+      timeout: 8s
+      start_period: 10s
+      retries: 3
+
+  dispatcher:
+    <<: *executor
+    mem_limit: 192m
+    command: ["python", "-m", "risklens.experiments.dispatcher"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from risklens.experiments.dispatcher import broker, HEARTBEAT; exit(0 if broker().get(HEARTBEAT) else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  api:
+    <<: *python
+    image: risklens-local:development
+    networks: [default, storage, broker]
+    depends_on:
+      db: { condition: service_healthy }
+      seed: { condition: service_completed_successfully }
+      worker: { condition: service_started }
+      dispatcher: { condition: service_started }
+    environment:
+      RISKLENS_DEVELOPMENT: "true"
+      RISKLENS_MODE: public
+      RISKLENS_BROKER_URL: redis://redis:6379/0
+      RISKLENS_DB_HOST: db
+      RISKLENS_APP_PASSWORD: ${APP_PASSWORD}
+      # Development only, for explicit Alembic and seed commands in this container.
+      RISKLENS_MIGRATOR_PASSWORD: ${MIGRATOR_PASSWORD}
+      RISKLENS_WRITER_PASSWORD: ${WRITER_PASSWORD}
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=6)"]
+      interval: 15s
+      timeout: 8s
+      retries: 5
+      start_period: 15s
+    command: ["uvicorn", "risklens.api:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/app/src", "--no-access-log", "--no-proxy-headers"]
+
+  db-test:
+    <<: *postgres
+    profiles: [test]
+    networks: [testing]
+    tmpfs: [/var/lib/postgresql/data]
+    environment:
+      POSTGRES_DB: risklens_test
+      POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD:?Run scripts/init-local.ps1}
+      MIGRATOR_PASSWORD: ${TEST_MIGRATOR_PASSWORD:?Run scripts/init-local.ps1}
+      WRITER_PASSWORD: ${TEST_WRITER_PASSWORD:?Run scripts/init-local.ps1}
+      APP_PASSWORD: ${TEST_APP_PASSWORD:?Run scripts/init-local.ps1}
+
+  test:
+    <<: *python
+    profiles: [test]
+    networks: [testing]
+    depends_on:
+      db-test: { condition: service_healthy }
+    environment:
+      RISKLENS_DB_HOST: db-test
+      RISKLENS_DB_NAME: risklens_test
+      RISKLENS_MIGRATOR_PASSWORD: ${TEST_MIGRATOR_PASSWORD}
+      RISKLENS_WRITER_PASSWORD: ${TEST_WRITER_PASSWORD}
+      RISKLENS_APP_PASSWORD: ${TEST_APP_PASSWORD}
+    command: ["pytest", "-q"]
+
+networks:
+  broker:
+    internal: true
+  storage:
+    internal: true
+  testing:
+    internal: true
+
+volumes:
+  pgdata:
+  monthly:

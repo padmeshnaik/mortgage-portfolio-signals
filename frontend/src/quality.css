@@ -1,0 +1,127 @@
+.qa .qa-summary .pf-metrics {
+  margin: 0 0 18px;
+}
+.qa-summary small {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: normal;
+}
+.qa-source {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 6px 12px;
+  margin-block: 12px;
+  align-items: baseline;
+}
+.qa-source dt,
+.qa-controls label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 560;
+}
+.qa-source dd {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.qa summary {
+  font-size: 13px;
+  color: #086e66;
+  font-weight: 610;
+  cursor: pointer;
+}
+.qa-controls,
+.qa-example {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.qa-controls {
+  margin-block: 16px;
+  align-items: end;
+  font-size: 13px;
+}
+.qa-controls label {
+  min-width: 170px;
+}
+.qa-controls select {
+  display: block;
+  margin-top: 5px;
+}
+.qa-controls span,
+.qa-controls a {
+  margin-bottom: 8px;
+}
+.qa-example > div:first-child {
+  flex: 1 1 390px;
+}
+.qa-example [role='status'] {
+  width: 100%;
+  border-radius: 8px;
+  padding: 14px;
+  background: #fff4e0;
+  color: #75421c;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.qa .scroll-table {
+  max-height: 580px;
+}
+.qa table thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.qa table :is(td, th):last-child {
+  white-space: normal;
+  min-width: 240px;
+  text-align: left;
+  line-height: 1.5;
+}
+.qa table th small {
+  color: var(--muted);
+}
+.qa-state {
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: #edf1f5;
+  font-size: 12px;
+  color: #445b73;
+  font-weight: 580;
+}
+.qa-passed {
+  background: #def4ef;
+  color: #08675e;
+}
+.qa-failed {
+  background: #fff0dc;
+  color: #874116;
+}
+.qa-unavailable {
+  background: #f3edf8;
+  color: #69497e;
+}
+.qa #trace {
+  scroll-margin-top: calc(var(--head) + 14px);
+}
+.qa-trace .loan-picker {
+  margin: 0;
+  box-shadow: none;
+}
+@media (max-width: 700px) {
+  .qa-source {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .qa-controls label {
+    width: 100%;
+  }
+  .qa .scroll-table {
+    max-height: 440px;
+  }
+  .qa table th:first-child {
+    white-space: normal;
+    min-width: 140px;
+  }
+}

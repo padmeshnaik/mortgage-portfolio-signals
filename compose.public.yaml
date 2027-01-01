@@ -1,0 +1,65 @@
+# Standalone synthetic preset stack. No worker, dispatcher or broker.
+name: risklens-public
+x-runtime: &runtime
+  build:
+    context: ./backend
+    target: runtime
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  networks: [storage]
+
+services:
+  db:
+    image: postgres:17-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+    environment:
+      POSTGRES_DB: risklens
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Required}
+      MIGRATOR_PASSWORD: ${MIGRATOR_PASSWORD:?Required}
+      WRITER_PASSWORD: ${WRITER_PASSWORD:?Required}
+      APP_PASSWORD: ${APP_PASSWORD:?Required}
+    volumes:
+      - ./scripts/init-db.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+      - results:/var/lib/postgresql/data
+    networks: [storage]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d risklens"]
+      interval: 5s
+      retries: 30
+  migrate:
+    <<: *runtime
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      RISKLENS_DB_HOST: db
+      RISKLENS_MIGRATOR_PASSWORD: ${MIGRATOR_PASSWORD:?Required}
+  seed:
+    <<: *runtime
+    command: ["python", "-m", "risklens.cli", "seed-demo", "--seed", "42"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    environment:
+      RISKLENS_DB_HOST: db
+      RISKLENS_WRITER_PASSWORD: ${WRITER_PASSWORD:?Required}
+  api:
+    <<: *runtime
+    depends_on:
+      seed: {condition: service_completed_successfully}
+    ports: ["127.0.0.1:8000:8000"]
+    networks: [default, storage]
+    environment:
+      RISKLENS_MODE: public
+      RISKLENS_DEVELOPMENT: "false"
+      RISKLENS_DB_HOST: db
+      RISKLENS_DB_NAME: risklens
+      RISKLENS_APP_PASSWORD: ${APP_PASSWORD:?Required}
+      RISKLENS_ORIGIN: ${RISKLENS_ORIGIN:-}
+      RISKLENS_MAX_REQUEST_BYTES: ${RISKLENS_MAX_REQUEST_BYTES:-16384}
+      RISKLENS_EXPENSIVE_PER_MINUTE: ${RISKLENS_EXPENSIVE_PER_MINUTE:-60}
+      PGOPTIONS: "-c default_transaction_read_only=on"
+networks:
+  storage: {internal: true}
+volumes:
+  results:

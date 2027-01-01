@@ -1,0 +1,62 @@
+# Standalone authenticated workspace. Never merge this with the public service.
+name: risklens-private
+x-executor: &executor
+  build:
+    context: ./backend
+    target: runtime
+  depends_on:
+    seed: {condition: service_completed_successfully}
+    redis: {condition: service_healthy}
+  environment:
+    RISKLENS_DB_HOST: db
+    RISKLENS_WRITER_PASSWORD: ${WRITER_PASSWORD:?Required}
+    RISKLENS_BROKER_URL: redis://redis:6379/0
+  networks: [broker,storage]
+  read_only: true
+  tmpfs: [/tmp]
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  db:
+    extends: {file: compose.public.yaml, service: db}
+  migrate:
+    extends: {file: compose.public.yaml, service: migrate}
+  seed:
+    extends: {file: compose.public.yaml, service: seed}
+  redis:
+    extends: {file: compose.yaml, service: redis}
+  worker:
+    <<: *executor
+    command: ["celery","-A","risklens.experiments.tasks:app","worker","--loglevel=WARNING","--concurrency=1","--without-gossip","--without-mingle"]
+    mem_limit: 512m
+    cpus: 1
+    stop_grace_period: 55s
+  dispatcher:
+    <<: *executor
+    command: ["python","-m","risklens.experiments.dispatcher"]
+    mem_limit: 192m
+  api:
+    extends: {file: compose.public.yaml, service: api}
+    depends_on:
+      worker: {condition: service_started}
+      dispatcher: {condition: service_started}
+    networks: [default,storage,broker]
+    environment:
+      PGOPTIONS: "-c default_transaction_read_only=off"
+      RISKLENS_MODE: private
+      RISKLENS_BROKER_URL: redis://redis:6379/0
+      RISKLENS_ORIGIN: ${RISKLENS_ORIGIN:?Exact HTTPS origin required}
+      RISKLENS_OIDC_ISSUER: ${RISKLENS_OIDC_ISSUER:?Issuer required}
+      RISKLENS_OIDC_CLIENT_ID: ${RISKLENS_OIDC_CLIENT_ID:?Client ID required}
+      RISKLENS_OIDC_CLIENT_SECRET: ${RISKLENS_OIDC_CLIENT_SECRET:?Client secret required}
+      RISKLENS_OIDC_AUTHORIZATION_URL: ${RISKLENS_OIDC_AUTHORIZATION_URL:?Authorization URL required}
+      RISKLENS_OIDC_TOKEN_URL: ${RISKLENS_OIDC_TOKEN_URL:?Token URL required}
+      RISKLENS_OIDC_JWKS_URL: ${RISKLENS_OIDC_JWKS_URL:?JWKS URL required}
+
+networks:
+  storage: {internal: true}
+  broker: {internal: true}
+volumes:
+  results:

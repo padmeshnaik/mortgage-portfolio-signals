@@ -1,0 +1,93 @@
+.loan-picker > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  max-width: 740px;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+.loan-page main {
+  max-width: 1330px;
+}
+.loan-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+.loan-grid .pf-metrics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 16px 0;
+}
+.loan-grid .pf-section {
+  margin: 0;
+  min-width: 0;
+}
+.loan-kicker {
+  color: #096f68;
+  font-size: 11px;
+  font-weight: 680;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  margin-bottom: 5px;
+}
+.loan-grid section + section .loan-kicker {
+  color: #485f84;
+}
+.loan-grid h3 {
+  margin: 20px 0 10px;
+  font-size: 14px;
+  font-weight: 630;
+}
+.loan-months {
+  white-space: normal;
+  margin-bottom: 10px;
+}
+.loan-months :is(th, td) {
+  padding: 8px 6px;
+}
+.loan-months small {
+  color: var(--muted);
+}
+.loan-months .loan-snapshot {
+  background: #e5f5f2;
+  color: #095e58;
+}
+.loan-months .loan-gap,
+.loan-months .loan-after_exit {
+  color: var(--muted);
+  font-size: 12px;
+}
+.loan-months .loan-after_exit {
+  background: #f6f8fb;
+}
+.loan-months strong,
+.loan-unknown {
+  color: #8d4916;
+  font-weight: 600;
+}
+@media (max-width: 1100px) {
+  .loan-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 660px) {
+  .loan-picker > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .loan-months {
+    font-size: 12px;
+  }
+  .loan-months :is(th, td) {
+    padding: 8px 2px;
+  }
+}
+@media (max-width: 370px) {
+  .loan-grid .pf-metrics {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .loan-months {
+    font-size: 11px;
+  }
+}

@@ -1,0 +1,3 @@
+scripts/init-db.sh text eol=lf
+scripts/recovery.sh text eol=lf
+scripts/test-recovery.sh text eol=lf

@@ -1,0 +1,106 @@
+# Independent projects for pytest and browser tests. No .env or development volumes.
+x-database: &database
+  RISKLENS_DB_HOST: db-test
+  RISKLENS_DB_NAME: risklens_test
+  RISKLENS_BROKER_URL: redis://redis:6379/0
+
+x-app: &app
+  <<: *database
+  RISKLENS_APP_PASSWORD: ${CHECK_APP:?Use scripts/check.mjs}
+
+x-python: &python
+  image: risklens-check:${CHECK_ID:?Use scripts/check.mjs}
+  pull_policy: never
+  networks: [internal]
+  environment:
+    <<: *database
+    RISKLENS_WRITER_PASSWORD: ${CHECK_WRITER:?Use scripts/check.mjs}
+
+x-web: &web
+  <<: *python
+  networks: [internal, default]
+  environment: *app
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=6)"]
+    interval: 15s
+    start_interval: 2s
+    start_period: 20s
+    timeout: 8s
+    retries: 4
+
+services:
+  db-test:
+    image: postgres:17-bookworm@sha256:b05ed042e6779f57c6a9b67eb475035c254a7ac8b6dfb1280491aa5bd83da3b8
+    networks: [internal]
+    environment:
+      POSTGRES_DB: risklens_test
+      POSTGRES_PASSWORD: ${CHECK_POSTGRES:?Use scripts/check.mjs}
+      APP_PASSWORD: ${CHECK_APP}
+      MIGRATOR_PASSWORD: ${CHECK_MIGRATOR:?Use scripts/check.mjs}
+      WRITER_PASSWORD: ${CHECK_WRITER}
+    tmpfs: [/var/lib/postgresql/data]
+    volumes:
+      - ./scripts/init-db.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "risklens_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    networks: [internal]
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    tmpfs: [/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  checks:
+    <<: *python
+    build:
+      context: ./backend
+      target: development
+    environment:
+      <<: *app
+      RISKLENS_WRITER_PASSWORD: ${CHECK_WRITER}
+      RISKLENS_MIGRATOR_PASSWORD: ${CHECK_MIGRATOR}
+
+  worker:
+    <<: *python
+    cpus: 1
+    mem_limit: 512m
+    command: ["celery", "-A", "risklens.experiments.tasks:app", "worker", "--loglevel=WARNING", "--concurrency=1", "--without-gossip", "--without-mingle"]
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A risklens.experiments.tasks:app inspect ping -d celery@$$HOSTNAME --timeout=3"]
+      interval: 10s
+      timeout: 8s
+      retries: 6
+
+  dispatcher:
+    <<: *python
+    command: ["python", "-m", "risklens.experiments.dispatcher"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from risklens.experiments.dispatcher import broker, HEARTBEAT; exit(0 if broker().get(HEARTBEAT) else 1)"]
+      interval: 4s
+      timeout: 5s
+      retries: 10
+
+  api:
+    <<: *web
+    ports: ["127.0.0.1:18080:8000"]
+    environment:
+      <<: *app
+      RISKLENS_MODE: public
+      RISKLENS_EXPENSIVE_PER_MINUTE: "240"
+
+  test:
+    <<: *web
+    ports: ["127.0.0.1:18081:8000"]
+    command: ["uvicorn", "--app-dir", "tests", "private_server:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--no-proxy-headers"]
+
+networks:
+  internal:
+    internal: true
