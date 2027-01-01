@@ -72,6 +72,8 @@ backups/
 *.bak
 *.backup
 *.sql
+!scripts/public/bootstrap.sql
+!scripts/public/reader.sql
 *.sql.gz
 *.sql.bz2
 *.sql.xz

@@ -13,6 +13,8 @@ Both Mortgage Portfolio Signals configurations use invented data. Keep the [exis
 
 ## Public
 
+For the hosted synthetic demo, follow the [Render and Neon runbook](public-hosting.md). The hosted reader has a dedicated SQL identity and filtered views. Keep the standalone Compose database and the private workspace separate from the hosted project.
+
 `compose.public.yaml` defines a separate PostgreSQL volume, schema migration, seed-42 initialization and a non-root API. The API receives the application database password only. It uses read-only PostgreSQL transactions. The initializer creates synthetic presets and prebuilds their exports. There is no broker, dispatcher or worker in this configuration. Build the frontend in public mode with `VITE_PUBLIC_MODE=true` or let it read the server policy. Neither the browser flag nor the retired bounded-demo switch can enable execution.
 
 The API refuses writes before dispatch, including experiment submissions, cancellations, backtests and export generation. A preset comparison accepts two distinct published synthetic runs. Budget previews use stored orders. `GET /api/runs/{run_id}/exports` resolves existing files. The opaque artifact endpoint verifies every referenced run and payload digest. There is no upload handler, arbitrary SQL handler or file-serving route for raw inputs.

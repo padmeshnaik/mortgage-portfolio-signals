@@ -49,3 +49,9 @@ Mortgage Portfolio Signals is the public name. Existing integrations still use t
 - PostgreSQL databases and roles, historical migrations, Compose project and image names, storage paths and backup filenames keep their existing identifiers. Changing them could select a different database, volume or recovery target.
 - `risklens-synthetic-v1` is a release ID used in reproducible results and machine-readable exports. The interface displays it as **Synthetic release v1**. The offline reader requires the existing `risklens-pipe-v1` layout declaration.
 - New report bundles use storage version 3. The JSON manifest schema stays at version 2. Read-only lookup can still serve a version 2 bundle until a new one is prepared. Existing opaque IDs, bytes and checksums remain unchanged.
+
+## Public hosting and isolation
+
+The [hosted demo](public-hosting.md) uses a dedicated PostgreSQL 17 database. Only the local initializer receives credentials for schema changes or publication. A nonmember reader sees security-barrier views scoped to completed synthetic presets. Public readiness reads the published data. Frequent health probes avoid SQL so an idle database can sleep.
+
+The dashboard batches frozen metrics and selected ranks by run and snapshot. Loading three snapshots takes three statements. Outcomes remain a separate request. Only public startup GETs have bounded wake-up retries. A failed write always requires a user decision. The production rehearsal checks the same compiled frontend against the restricted reader without touching either interactive workspace.

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from ..access import Owner
-from ..dashboard import MethodOutcome, method_summaries
+from ..dashboard import MethodOutcome, _published, method_summaries
 from ..engine.availability import Availability
 from ..engine.parameters import DEMO_RELEASE
 from ..storage.connection import database
@@ -169,7 +169,10 @@ def router(enabled: bool) -> APIRouter:
 def readiness(enabled: bool) -> dict[str, str]:
     try:
         with database().connect() as conn:
-            conn.execute(sa.select(j.run_id).limit(1))
+            if enabled:
+                conn.execute(sa.select(j.run_id).limit(1))
+            else:
+                conn.execute(_published().limit(1)).one()
         if enabled:
             from .dispatcher import HEARTBEAT, broker
             from .tasks import app

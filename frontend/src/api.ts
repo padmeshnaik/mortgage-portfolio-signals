@@ -5,8 +5,9 @@ let session: Schemas['SessionInfo'] | undefined
 export const currentRole = () => session?.role
 export const canResearch = () => session?.role === 'analyst' || session?.role === 'admin'
 export const viewer = () => session?.role === 'viewer'
-export async function readSession() {
-  const result = await get('/api/auth/session')
+export async function readSession(signal?: AbortSignal) {
+  const result = await startup('/api/auth/session', signal)
+  if (typeof result?.private !== 'boolean') throw new Error('Invalid session response.')
   if (session?.private && result.csrf !== session.csrf) window.location.reload()
   session = result
   return result
@@ -79,6 +80,55 @@ export function statusRetryDelay(error: Error, fallback: number) {
     : fallback
 }
 
+// Only static public builds retry these two idempotent reads. Each attempt has
+// its own timeout and the entire sequence (including waits) has a hard deadline.
+class WakingUp extends Error {}
+
+function waitForRetry(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    signal.throwIfAborted()
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', cancel)
+      resolve()
+    }, ms)
+    function cancel() {
+      clearTimeout(timer)
+      reject(signal.reason)
+    }
+    signal.addEventListener('abort', cancel, { once: true })
+  })
+}
+
+async function startup<P extends '/api/auth/session' | '/api/demo/runs'>(
+  path: P,
+  signal?: AbortSignal,
+): Promise<Payload<P>> {
+  if (import.meta.env.VITE_PUBLIC_MODE !== 'true' || session?.private)
+    return get(path)
+  const deadline = AbortSignal.timeout(95000)
+  const active = signal ? AbortSignal.any([signal, deadline]) : deadline
+  const delays = [2000, 4000, 8000, 16000, 24000, 24000]
+  await Promise.resolve()
+  for (let attempt = 0; ; attempt++) {
+    active.throwIfAborted()
+    try {
+      return await request<Payload<P>>(path, '', { signal: active })
+    } catch (error) {
+      const transient =
+        error instanceof WakingUp ||
+        error instanceof TypeError ||
+        (typeof error === 'object' && error !== null && 'name' in error && error.name === 'TimeoutError') ||
+        (error instanceof ApiError && [408, 502, 503, 504].includes(error.status))
+      if (!transient || attempt >= delays.length || active.aborted) throw error
+      await waitForRetry(delays[attempt], active)
+    }
+  }
+}
+
+function mime(res: Response) {
+  return res.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()
+}
+
 async function request<T>(
   path: keyof paths,
   runId = '',
@@ -97,7 +147,9 @@ async function request<T>(
       ...init?.headers,
       ...(init?.method === 'POST' && session?.csrf ? { 'X-CSRF-Token': session.csrf } : {}),
     },
-    signal: AbortSignal.timeout(15000),
+    signal: init?.signal
+      ? AbortSignal.any([init.signal, AbortSignal.timeout(15000)])
+      : AbortSignal.timeout(15000),
   })
   if (!res.ok) {
     if (res.status === 429 && res.headers.has('Retry-After'))
@@ -126,7 +178,19 @@ async function request<T>(
       throw new Error('Run or portfolio unavailable in this session.')
     throw new ApiError(res.status)
   }
-  return res.status === 204 ? (undefined as T) : res.json()
+  if (res.status === 204) {
+    if (init?.method !== 'POST') throw new Error('Missing API response.')
+    return undefined as T
+  }
+  const type = mime(res)
+  if (type === 'text/html') throw new WakingUp('Unexpected page from the API.')
+  if (type !== 'application/json') throw new Error('Unexpected API response format.')
+  try {
+    return await res.json()
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new Error('Invalid JSON response.', { cause: error })
+    throw error
+  }
 }
 
 function get<P extends GetPath>(path: P, runId = '') {
@@ -173,6 +237,8 @@ export async function fetchArtifact(run: string, kind: Artifact['kind'], other?:
     signal: AbortSignal.timeout(15000),
   })
   if (!response.ok) throw new ApiError(response.status, response.headers.get('Retry-After'))
+  const media = { csv: 'text/csv', json: 'application/json', pdf: 'application/pdf' }
+  if (mime(response) !== media[kind]) throw new Error('Unexpected report format.')
   const content = await response.blob()
   if (content.size !== file.size_bytes) throw new Error('Incomplete download. Please retry.')
   return content
@@ -321,7 +387,7 @@ export async function submitExperiment(settings: Settings, key: string) {
   return accepted
 }
 
-export const getRuns = () => get('/api/demo/runs')
+export const getRuns = (signal?: AbortSignal) => startup('/api/demo/runs', signal)
 export async function getHistory(run: Run) {
   const history = await get('/api/demo/runs/{run_id}/outcomes', run.run_id)
   if (

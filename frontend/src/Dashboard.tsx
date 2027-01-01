@@ -18,6 +18,7 @@ import {
   X,
   CircleAlert,
 } from 'lucide-react'
+import { StartupStatus } from './SessionGate'
 import { getRuns, type Run } from './api'
 import { month } from './format'
 import App from './App'
@@ -179,7 +180,11 @@ export function Navigation({ run, largeMap = false }: { run?: Run; largeMap?: bo
 }
 
 export default function Dashboard({ largeMap = false }: { largeMap?: boolean }) {
-  const runs = useQuery({ queryKey: ['demo-runs'], queryFn: getRuns })
+  const runs = useQuery({
+    queryKey: ['demo-runs'],
+    queryFn: ({ signal }) => getRuns(signal),
+    retry: false,
+  })
   const [params, setParams] = useSearchParams()
   const run = runs.data?.find((r) => r.snapshot === params.get('snapshot')) ?? runs.data?.[0]
   const hasRows = run && run.selections.length > 0 && run.portfolios.length > 0
@@ -233,9 +238,7 @@ export default function Dashboard({ largeMap = false }: { largeMap?: boolean }) 
         <main id="content" tabIndex={-1}>
           <TimingNotice policy={run?.availability} />
           {runs.isPending ? (
-            <div className="panel notice" role="status">
-              Loading frozen selections…
-            </div>
+            <StartupStatus />
           ) : runs.isError ? (
             <div className="panel notice" role="alert">
               <CircleAlert />

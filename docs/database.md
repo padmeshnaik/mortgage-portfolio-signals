@@ -2,6 +2,10 @@
 
 Run commands from the Mortgage Portfolio Signals repository root. See [compatibility identifiers](decisions.md#compatibility-identifiers) before changing any service or database names. This stack uses a pinned PostgreSQL 17 image, SQLAlchemy 2 Core, psycopg 3 and Alembic. Only generated synthetic runs are seeded. The research engine has no database imports. See [relationships and key constraints](architecture.md#persistence-relationships).
 
+## Hosted synthetic database
+
+Use the [trusted Neon initializer](public-hosting.md#initialize-an-isolated-neon-database) for a dedicated hosted database. The following Compose instructions apply to local development.
+
 ## Windows CMD initialization
 
 Follow the [quick start](../README.md#run-locally) on a fresh clone. If PowerShell script execution is restricted and no local configuration exists, this CMD alternative uses Node to generate the same eight independent development passwords. It first checks Git exclusion, uses exclusive creation and prints no values. It makes no policy changes. Run it once, then resume with the Compose startup command. If creation fails, stop and check the error. Keep an existing file paired with its database.

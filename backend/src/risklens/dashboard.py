@@ -154,19 +154,37 @@ def _published() -> sa.Select:
     )
 
 
-def _snapshot(conn: sa.Connection, run: sa.Row) -> DemoRun:
-    key = dict(run_id=run.run_id, snapshot_month=run.snapshot_month)
+def _snapshots(conn: sa.Connection) -> tuple[DemoRun, ...]:
+    # Fetch the two frozen inputs once each. Outcomes require a separate reveal.
+    rows = conn.execute(_published()).all()
+    keys = [(row.run_id, row.snapshot_month) for row in rows]
+    if not keys:
+        return ()
+
+    def grouped(
+        table: sa.Table, query: sa.Select
+    ) -> dict[tuple[str, str], list[sa.Row]]:
+        groups: dict[tuple[str, str], list[sa.Row]] = {key: [] for key in keys}
+        scope = sa.tuple_(table.c.run_id, table.c.snapshot_month).in_(keys)
+        for row in conn.execute(query.where(scope)):
+            groups[row.run_id, row.snapshot_month].append(row)
+        return groups
+
+    metrics = grouped(
+        t.metrics, sa.select(t.metrics).order_by(t.metrics.c.portfolio_id)
+    )
+    top = grouped(
+        t.rankings,
+        sa.select(t.rankings).where(t.rankings.c.selected).order_by(t.rankings.c.rank),
+    )
+    return tuple(
+        _snapshot(row, metrics[k], top[k]) for row, k in zip(rows, keys, strict=True)
+    )
+
+
+def _snapshot(run: sa.Row, metrics: list[sa.Row], top: list[sa.Row]) -> DemoRun:
     params = run.parameters
-    metrics = conn.execute(
-        sa.select(t.metrics).filter_by(**key).order_by(t.metrics.c.portfolio_id)
-    ).all()
     balances = {p.portfolio_id: p.balance_cents for p in metrics}
-    top = conn.execute(
-        sa.select(t.rankings)
-        .filter_by(**key)
-        .where(t.rankings.c.selected)
-        .order_by(t.rankings.c.rank)
-    ).all()
     selections = []
     for method in METHODS:
         rows = [r for r in top if r.method == method]
@@ -262,9 +280,7 @@ def demo_router() -> APIRouter:
     @router.get("/runs")
     def list_runs() -> tuple[DemoRun, ...]:
         with database().connect() as conn:
-            return tuple(
-                _snapshot(conn, row) for row in conn.execute(_published()).all()
-            )
+            return _snapshots(conn)
 
     @router.get("/runs/{run_id}/outcomes")
     def outcomes(run_id: str) -> History:
