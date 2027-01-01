@@ -39,21 +39,13 @@ PowerShell accepts `all`, `backend`, `browser` and `benchmark` through `-Mode`. 
 
 Opening a pull request or pushing another commit to its branch triggers [Synthetic checks](../.github/workflows/ci.yml). A push to a branch without an open pull request does not trigger this workflow.
 
-In the pull request's **Checks** tab, open the **tests** job for the latest commit. On Ubuntu, it installs locked dependencies and Chromium, then runs the backend and database checks (including the recovery drill), frontend lint, Vitest, the production build, the worker smoke test and both Playwright viewport projects. If a step fails, inspect its first error and check which later steps were skipped. A skipped step provides no verification.
+1. Open the pull request's **Commits** tab and copy the latest commit SHA. In **Checks**, select that commit and open the **tests** job under **Synthetic checks**. Confirm the run is for the same pull request and head SHA. An earlier run can still be green after a new push.
+2. Expand the `actions/checkout` step in the job log. Record the checked-out commit SHA near the end of that step. The workflow tests GitHub's temporary merge of the branch into the base branch, so this SHA can differ from the head SHA. Keep the run URL and both SHAs together.
+3. Review each step on Ubuntu 24.04. Check the pytest summaries for the backend, history regression and worker smoke test, then the Vitest and Playwright totals. Check lint, formatting, migrations, schema drift, recovery and the production build separately. If a step fails, inspect the first error and note any skipped steps.
 
 ## Isolation and coverage
 
-The pre-rebrand verification baseline for Mortgage Portfolio Signals on GitHub Actions (PR #1, run `53155018185`) passed all **252 tests** on Ubuntu 24.04 with Chromium. The Windows baseline with Edge passed the same cases. These counts describe the tested revision of PR #1.
-
-| Suite | Passed |
-| --- | ---: |
-| Backend unit and integration | 182 |
-| Experiment history query regression | 1 |
-| Real Celery worker smoke test | 1 |
-| Vitest | 56 |
-| Playwright across desktop and narrow viewports | 12 |
-
-Migrations, schema checks, the recovery drill, formatting, lint and the production build also passed. They are separate from the test count. The workflow pins checkout and Node setup by commit. Their Node 24 runtime is independent of the Node 26 toolchain used to build the application.
+The local release baseline passed **258 tests**. It covers backend unit and integration tests, the experiment history query regression, a real Celery worker, Vitest and Playwright across desktop and narrow viewports. Use the logs for the specific pull request to report hosted results. Count the Playwright project results once each and keep the recovery drill and build checks separate from the test total.
 
 ### Experiment history benchmark
 

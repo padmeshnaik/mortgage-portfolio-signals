@@ -25,7 +25,7 @@ All four methods use the same $317,603.50 denominator across the 16 portfolios. 
 
 ## Engineering Highlights
 
-- **252 automated tests passed** on GitHub Actions for the [PR #1 baseline](docs/testing.md#isolation-and-coverage), including a real Celery worker and desktop and narrow Chromium tests.
+- **258 automated tests passed locally** for this release, including a real Celery worker and desktop and narrow browser tests. [Verify a pull request on GitHub Actions](docs/testing.md#github-actions-verification).
 - **Experiment history.** Batch loading reduced SQL executions **from 151 to 3** for 50 completed experiments. Median handler latency fell **87.6%**, from 90.903 ms to 11.259 ms, in a [local synthetic benchmark](docs/testing.md#experiment-history-benchmark).
 - **Asynchronous experiments** use owner-scoped idempotency keys, bounded retries and durable job status in PostgreSQL.
 - **Financial reconciliation and data lineage** connect input digests to frozen rankings and signed outcomes. Failed blocking checks prevent publication.
