@@ -9,8 +9,12 @@ import { setTimeout as sleep } from 'node:timers/promises'
 const tag = 'mps-check-' + randomBytes(8).toString('hex')
 const pg = tag + '-pg'
 const web = tag + '-api'
-const postgres = readFileSync('compose.public.yaml', 'utf8')
-  .match(/image: (postgres:17-bookworm@sha256:[a-f0-9]{64})/)[1]
+const major = process.argv[2] ?? '17'
+assert.ok(process.argv.length <= 3 && ['17', '18'].includes(major), 'Expected PostgreSQL 17 or 18')
+const postgres = major === '18'
+  ? 'postgres:18.7-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0'
+  : readFileSync('compose.public.yaml', 'utf8')
+      .match(/image: (postgres:17-bookworm@sha256:[a-f0-9]{64})/)[1]
 const cert = resolve('.cache', tag + '.crt')
 const env = {
   ...process.env,
@@ -52,6 +56,38 @@ function docker(args, input) {
 function psql(sql) {
   return docker(['exec', '-i', pg, 'psql', '-XAtq', '-U', 'postgres',
     '-d', 'postgres', '-v', 'ON_ERROR_STOP=1'], sql)
+}
+
+// Use only the temporary cluster. The archive never leaves the container.
+function checkRecovery() {
+  phase = 'disposable recovery'
+  const script = readFileSync('scripts/recovery.sh', 'utf8')
+  const recovery = (action, name) => docker([
+    'exec', '-i', pg, 'sh', '-s', '--', action, 'public_check', name,
+  ], script)
+  const digest = recovery('backup', 'risklens')
+  assert.match(digest, /^[0-9a-f]{64}  \/tmp\/risklens-public_check\.dump$/)
+  docker(['exec', '-i', pg, 'sha256sum', '-c', '-'], digest + '\n')
+  psql('CREATE DATABASE recovery_test OWNER demo_owner;')
+  recovery('restore', 'recovery_test')
+  const snapshot = (name) => docker([
+    'exec', '-i', pg, 'psql', '-XAtq', '-U', 'postgres', '-d', name, '-v', 'ON_ERROR_STOP=1',
+  ], [
+    "SELECT version_num FROM public.alembic_version;",
+    "SELECT count(*) FROM public.web_sessions;",
+    "SELECT count(*) FROM risklens_demo.runs;",
+    "SELECT count(*) FROM risklens_demo.run_exports WHERE prebuilt AND version=3;",
+    "SELECT has_table_privilege('risklens_public','risklens_demo.runs','SELECT')",
+    "AND NOT has_table_privilege('risklens_public','public.web_sessions','SELECT');",
+    "SELECT format('SELECT %L, count(*), encode(sha256(convert_to(string_agg(row_hash, '''' ORDER BY row_hash), ''UTF8'')), ''hex'')",
+    "FROM (SELECT encode(sha256(convert_to(to_jsonb(t)::text, ''UTF8'')), ''hex'') row_hash FROM public.%I t) s', tablename, tablename)",
+    "FROM pg_tables WHERE schemaname='public' ORDER BY tablename",
+    "\\gexec",
+  ].join('\n'))
+  const original = snapshot('risklens')
+  assert.ok(original.startsWith('0010_availability\n0\n3\n27\nt\n'))
+  assert.ok(snapshot('recovery_test') === original, 'Restored table digests differ')
+  console.log('Backup checksum, migration head, restored permissions and table digests verified')
 }
 
 async function waitFor(probe) {
@@ -121,7 +157,7 @@ try {
   docker(['network', 'create', tag])
   cleanup.push(() => docker(['network', 'rm', tag]))
 
-  phase = 'ephemeral Postgres 17 with TLS'
+  phase = 'ephemeral Postgres ' + major + ' with TLS'
   const init = [
     'openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=db-test ' +
       '-addext subjectAltName=DNS:db-test -keyout /tls/server.key -out /tls/server.crt 2>/dev/null',
@@ -131,24 +167,46 @@ try {
       '-c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tls/server.key',
   ]
   docker(['run', '-d', '--name', pg, '--network', tag, '--network-alias', 'db-test',
-    '--tmpfs', '/var/lib/postgresql/data', '--tmpfs', '/tls', ...pass('POSTGRES_PASSWORD'),
+    '--tmpfs', major === '18' ? '/var/lib/postgresql' : '/var/lib/postgresql/data',
+    '--tmpfs', '/tls', ...pass('POSTGRES_PASSWORD'),
     postgres, 'bash', '-ec', init.join(' && ')])
   cleanup.push(() => docker(['rm', '-f', pg]))
   await waitFor(() => docker(['exec', pg, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres']))
   mkdirSync('.cache', { recursive: true })
   writeFileSync(cert, docker(['exec', pg, 'cat', '/tls/server.crt']) + '\n', { flag: 'wx' })
   cleanup.push(() => unlinkSync(cert))
+  const version = psql('SHOW server_version_num;')
+  assert.equal(Math.floor(Number(version) / 10000), Number(major))
+  console.log('Disposable PostgreSQL server version', version)
   // Emulate the provider's owner. Only this disposable cluster uses postgres.
   psql("CREATE ROLE demo_owner LOGIN CREATEROLE PASSWORD '" + env.MPS_OWNER_PASSWORD +
     "';\nCREATE DATABASE risklens OWNER demo_owner;")
 
   phase = 'non-superuser bootstrap'
+  if (major === '18') {
+    // Simulate Neon generating new passwords while all logins are disabled.
+    const roles = (action) => docker(['run', '--rm', ...runtime, ...setup,
+      ...pass('MPS_OWNER', 'MPS_OWNER_PASSWORD'), tag, 'python', '/setup/neon_roles.py', action])
+    roles('prepare')
+    assert.equal(psql("SELECT count(*) FROM pg_roles WHERE starts_with(rolname,'risklens_') AND NOT rolcanlogin"), '4')
+    for (const [role, key] of [
+      ['risklens_migrator', 'RISKLENS_MIGRATOR_PASSWORD'],
+      ['risklens_writer', 'RISKLENS_WRITER_PASSWORD'],
+      ['risklens_public', 'RISKLENS_APP_PASSWORD'],
+    ]) {
+      // These generated hex values exist only in this disposable cluster.
+      psql("ALTER ROLE " + role + " PASSWORD '" + env[key] + "';")
+    }
+    roles('activate')
+    console.log('Verified disabled role provisioning and activation')
+  }
   for (let i = 0; i < 2; i++) {
     console.log(docker(['run', '--rm', ...runtime, ...setup, ...pass('MPS_OWNER', ...extra),
       tag, 'python', '/setup/initialize.py']))
   }
   phase = 'permission tests'
   console.log(docker(['run', '--rm', ...runtime, ...setup, tag, 'python', '/setup/test_reader.py']))
+  checkRecovery()
   phase = 'runtime'
   docker(['run', '-d', '--name', web, ...runtime, '--memory=512m', '--memory-swap=512m',
     '--read-only', '--tmpfs', '/tmp:rw,size=32m', '-p', '127.0.0.1::8000', tag])
