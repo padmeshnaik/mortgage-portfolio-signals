@@ -52,6 +52,8 @@ Mortgage Portfolio Signals is the public name. Existing integrations still use t
 
 ## Public hosting and isolation
 
-The [hosted demo](public-hosting.md) uses a dedicated PostgreSQL 17 database. Only the local initializer receives credentials for schema changes or publication. A nonmember reader sees security-barrier views scoped to completed synthetic presets. Public readiness reads the published data. Frequent health probes avoid SQL so an idle database can sleep.
+The [hosted demo](public-hosting.md) uses a dedicated PostgreSQL 17 or 18 database. Only the local initializer receives credentials for schema changes or publication. A nonmember reader sees security-barrier views scoped to completed synthetic presets. Public readiness reads the published data. Frequent health probes avoid SQL so an idle database can sleep.
+
+Python and SQL independently check the supported server major versions. For Neon, provision disabled SQL roles, rotate all three passwords through the control plane and then enable logins. This avoids sending active passwords through SQL on services that reject precomputed verifiers. The public rehearsal accepts either version and restores a checksummed archive into a second temporary database before browser tests. Local Compose remains pinned to PostgreSQL 17.
 
 The dashboard batches frozen metrics and selected ranks by run and snapshot. Loading three snapshots takes three statements. Outcomes remain a separate request. Only public startup GETs have bounded wake-up retries. A failed write always requires a user decision. The production rehearsal checks the same compiled frontend against the restricted reader without touching either interactive workspace.

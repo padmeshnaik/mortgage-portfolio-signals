@@ -2,8 +2,8 @@
 -- Create login roles in the same transaction before applying these grants.
 DO $bootstrap$
 BEGIN
-    IF current_setting('server_version_num')::integer / 10000 <> 17 THEN
-        RAISE EXCEPTION 'Expected PostgreSQL 17';
+    IF current_setting('server_version_num')::integer / 10000 NOT IN (17, 18) THEN
+        RAISE EXCEPTION 'Expected PostgreSQL 17 or 18';
     END IF;
     IF EXISTS (
         SELECT FROM pg_roles r

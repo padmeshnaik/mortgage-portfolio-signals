@@ -1,4 +1,4 @@
-"""Trusted local initializer for the dedicated PostgreSQL 17 demo."""
+"""Trusted local initializer for the dedicated PostgreSQL 17 or 18 demo."""
 
 import os
 import subprocess
@@ -30,7 +30,10 @@ def bootstrap() -> None:
         password=os.environ["MPS_OWNER_PASSWORD"],
         connect_timeout=15,
     ) as conn:
-        require(conn.info.server_version // 10000 == 17, "PostgreSQL 17 required")
+        require(
+            conn.info.server_version // 10000 in (17, 18),
+            "PostgreSQL 17 or 18 required",
+        )
         existing = conn.execute(
             "SELECT rolname FROM pg_roles WHERE starts_with(rolname,'risklens_')"
         ).fetchall()

@@ -11,14 +11,15 @@ npm --prefix frontend ci --no-audit --no-fund
 set "PLAYWRIGHT_CHANNEL=msedge"
 set "MPS_E2E_PORT=15174"
 node scripts\check.mjs
-node scripts\check-public.mjs
+node scripts\check-public.mjs 17
+node scripts\check-public.mjs 18
 ```
 
-Stop on any failure. The first runner uses ports 15174, 18080 and 18081. The second uses 15175 and a dynamically allocated loopback API port. It builds the final Docker stage and a public production frontend, creates a temporary PostgreSQL 17 cluster with a test TLS certificate, and provisions the database through a non-superuser owner. It verifies denied SQL, seeds twice per initialization, repeats initialization, disconnects idle reader sessions, checks reconnection and exercises both browser widths. A pause between viewport projects respects the normal request limit. The API has a 512 MiB memory limit. The reported cgroup peak includes filesystem cache. The test proxy approximates Render's routing. It cannot verify the provider's edge behavior.
+Stop on any failure. The first runner uses ports 15174, 18080 and 18081. Run the two public rehearsals sequentially on port 15175, each with its own dynamically allocated loopback API port. Each builds the final Docker stage and a public production frontend, creates a temporary PostgreSQL cluster with a test TLS certificate and provisions the database through a non-superuser owner. The default is 17. Pass 18 to test the pinned PostgreSQL 18 image. It verifies denied SQL, seeds twice per initialization, repeats initialization, disconnects idle reader sessions, checks reconnection and exercises both browser widths. The recovery drill verifies a custom archive checksum, restores to a second empty database in the disposable cluster and compares the schema revision, public access, preset count and table digests. It excludes session data and reuses cluster roles. A separate cluster needs roles and database-level grants provisioned independently. No live database is backed up by this rehearsal. A pause between viewport projects respects the normal request limit. The API has a 512 MiB memory limit. The reported cgroup peak includes filesystem cache. The test proxy approximates Render's routing. It cannot verify the provider's edge behavior.
 
 ## Initialize an isolated Neon database
 
-1. In the Neon console, create a **new dedicated project** on Free. Prefer PostgreSQL 17 and AWS US East (Ohio) if available. Select the intended branch, then create an empty database named `risklens` with the project's owner role. Do not reuse a project with other applications. The bootstrap changes database-wide default privileges and creates project roles.
+1. Use an authorized dedicated Neon Free project running [PostgreSQL 17 or 18](https://neon.com/docs/postgresql/postgres-version-support). Both bootstrap checks reject other major versions. Confirm the organization, project, branch, region and Free plan before connecting. Inspect the target for unexpected roles, user objects and data using read-only catalog queries. Stop on unexpected contents. If absent, create the empty `risklens` database with the project owner on the selected branch. Leave the default database intact. Do not reuse a project with other applications. The bootstrap changes database-wide default privileges and creates project roles.
 2. In **Connect**, select that database and owner, turn connection pooling off and copy the direct host, owner name and password into a password manager. Use the host alone without a scheme, port, user or query. The initializer requires an owner with database ownership, schema privileges and permission to create roles. Leave the four application roles to the SQL bootstrap. Console-created roles may inherit elevated Neon privileges. See [Neon roles](https://neon.com/docs/manage/roles), [direct connections](https://neon.com/docs/connect/connection-pooling) and [TLS verification](https://neon.com/docs/connect/connect-securely).
 3. From a trusted Windows machine, use a user-only, non-synced directory outside the checkout. In CMD the following creates an exclusive settings file with three independent random passwords. On later runs reuse the existing file and credentials. If creation fails, stop and check the existing file. Never paste passwords into command arguments, browser build settings or logs.
 
@@ -28,20 +29,44 @@ node -e "const fs=require('node:fs'),c=require('node:crypto');const a=['MPS_OWNE
 notepad "%MPS_INIT%"
 ```
 
-Replace only the owner name, owner password and host placeholders. Docker env files use plain `NAME=value` lines without surrounding quotes. Save without a second extension. Keep the file protected like a password vault. The only password to copy into the API service is `RISKLENS_APP_PASSWORD`, generated for `risklens_public`.
+Replace only the owner name, owner password and host placeholders. Docker env files use plain `NAME=value` lines without surrounding quotes. Save without a second extension. Keep the file protected like a password vault. Only the final, verified `RISKLENS_APP_PASSWORD` for `risklens_public` belongs on the API service.
 
-4. Run from the root of the exact release checkout. The initializer works for either Render plan. Docker receives configuration only at runtime. The SQL scripts are mounted read-only and stay out of the runtime image.
+Build the image once on the trusted machine. The SQL scripts are mounted read-only and stay out of Render.
 
 ```cmd
 docker build --target runtime -t mps-public-init:local backend
+```
+
+### First-time Neon role setup
+
+Neon can reject PostgreSQL's precomputed SCRAM verifiers when committing role creation. Follow [Neon's restricted-role procedure](https://neon.com/docs/manage/roles#create-a-restricted-role-without-exposing-its-password) on a **fresh** database. Skip these two phases on subsequent runs. The standalone initialization path for ordinary PostgreSQL still supports client-generated SCRAM verifiers.
+
+1. Check the project and branch again. On an empty target without application roles, run the preparation command. It creates four disabled roles and a schema marker. Temporary random passwords appear only on roles with login disabled.
+
+```cmd
+docker run --rm --env-file "%MPS_INIT%" --mount "type=bind,source=%CD%\scripts\public,target=/setup,readonly" mps-public-init:local python /setup/neon_roles.py prepare
+```
+
+2. On the same branch have Neon generate a fresh password for each of the three new login roles using its password reset operation. Leave `risklens_app` disabled. Keep the roles disabled during rotation. With the CLI, a trusted wrapper must capture the JSON from `neon roles reset-password` privately with the explicit project ID and branch ID. Running that command directly can print a password. Replace the three local password values from step 3 with the corresponding Neon-generated values from the table below. Keep them in separate protected storage if using the in-memory wrapper. Verify that all three replacements were saved successfully and the four roles remain disabled.
+3. Only after all three rotations succeed, run activation once. It checks the owner, empty schema and disabled role inventory, enables the three logins and applies the grants atomically. It cannot independently confirm password rotation. Stop on an interrupted rotation and inspect the saved credentials and role state privately before proceeding.
+
+```cmd
+docker run --rm --env-file "%MPS_INIT%" --mount "type=bind,source=%CD%\scripts\public,target=/setup,readonly" mps-public-init:local python /setup/neon_roles.py activate
+```
+
+### Migrate, seed and verify
+
+Use the original protected credentials for subsequent runs. Avoid rotating or recreating roles when repeating this command.
+
+```cmd
 docker run --rm --env-file "%MPS_INIT%" --mount "type=bind,source=%CD%\scripts\public,target=/setup,readonly" mps-public-init:local python /setup/initialize.py
 ```
 
-The initializer forces certificate and hostname verification with the image's trusted roots. It creates roles, applies [bootstrap.sql](../scripts/public/bootstrap.sql), runs `alembic upgrade head`, `alembic current` and `alembic check` as the migrator, then installs [reader.sql](../scripts/public/reader.sql). The expected head for this release is `0010_availability`. The writer calls the same `seed_demo(42)` used by `python -m risklens.cli seed-demo --seed 42` twice. The second pass must add zero runs and preserve the original identities, result hashes and artifact metadata. The reader then checks privileges and payload hashes. Expect three runs and 27 version-3 files across three individual bundles and six ordered pairs.
+The initializer forces certificate and hostname verification with the image's trusted roots. It verifies the prepared roles or creates them on standalone PostgreSQL, applies [bootstrap.sql](../scripts/public/bootstrap.sql), runs `alembic upgrade head`, `alembic current` and `alembic check` as the migrator, then installs [reader.sql](../scripts/public/reader.sql). The expected head for this release is `0010_availability`. The writer calls the same `seed_demo(42)` used by `python -m risklens.cli seed-demo --seed 42` twice. The second pass must add zero runs and preserve the original identities, result hashes and artifact metadata. The reader then checks privileges and payload hashes. Expect three runs and 27 version-3 files across three individual bundles and six ordered pairs.
 
 | Identity | Responsibility |
 | --- | --- |
-| `MPS_OWNER` with `MPS_OWNER_PASSWORD` | Trusted bootstrap only. SQL creates restricted logins using SCRAM verifiers. |
+| `MPS_OWNER` with `MPS_OWNER_PASSWORD` | Trusted bootstrap and role setup only |
 | `risklens_migrator` with `RISKLENS_MIGRATOR_PASSWORD` | Alembic, trigger permissions and filtered views |
 | `risklens_writer` with `RISKLENS_WRITER_PASSWORD` | Publish the deterministic presets and prebuild CSV, PDF and manifest payloads |
 | `risklens_app` | Non-login compatibility role for existing migrations in this dedicated database |
