@@ -2,9 +2,11 @@ import asyncio
 
 import httpx
 import pytest
+import sqlalchemy as sa
 
 from risklens.api import Settings, create_app
 from risklens.engine import pipeline
+from risklens.storage.connection import database
 
 
 @pytest.mark.usefixtures("postgres")
@@ -21,7 +23,20 @@ def test_synthetic_selection_and_reveal(monkeypatch: pytest.MonkeyPatch) -> None
         async with httpx.AsyncClient(
             transport=transport, base_url="http://test"
         ) as client:
-            runs = (await client.get("/api/demo/runs")).raise_for_status().json()
+            queries = []
+
+            def collect(_conn, _cursor, sql, *_args):
+                queries.append(sql)
+
+            sa.event.listen(database(), "before_cursor_execute", collect)
+            try:
+                runs = (await client.get("/api/demo/runs")).raise_for_status().json()
+            finally:
+                sa.event.remove(database(), "before_cursor_execute", collect)
+            assert len(queries) == 3
+            assert not any(
+                "portfolio_outcomes" in sql or "comparisons" in sql for sql in queries
+            )
             assert len({r["run_id"] for r in runs}) == len(runs) == 3
             presets = (await client.get("/api/demo/presets")).raise_for_status().json()
             assert [p["run_id"] for p in presets] == [r["run_id"] for r in runs]

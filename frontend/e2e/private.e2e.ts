@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { expect, test } from 'playwright/test'
 
-test('analyst submits once and can reopen and clone the saved worker result', async ({ page }) => {
+test('analyst submits once and can reopen and clone the saved worker result', async ({ page, baseURL }) => {
   const container = process.env.RISKLENS_CHECK_CONTAINER
   if (!container || !/^[a-f0-9]{64}$/.test(container)) throw new Error('Use npm run test:e2e')
   // Keep the synthetic session in the runner. No browser storage state, test
@@ -23,12 +23,13 @@ test('analyst submits once and can reopen and clone the saved worker result', as
   )
   if (!/^[A-Za-z0-9_-]{43}$/.test(session)) throw new Error('Synthetic session unavailable')
   let submitted = 0
-  await page.route('http://127.0.0.1:5173/api/**', async (route) => {
+  if (!baseURL || !/^http:\/\/127\.0\.0\.1:\d+$/.test(baseURL)) throw new Error('Local test only')
+  await page.route(baseURL + '/api/**', async (route) => {
     const req = route.request()
     const url = new URL(req.url())
     if (req.method() === 'POST' && url.pathname === '/api/experiments') submitted++
     const headers = req.headers()
-    if (headers.origin === 'http://127.0.0.1:5173') headers.origin = 'https://research.invalid'
+    if (headers.origin === baseURL) headers.origin = 'https://research.invalid'
     // Only send the fixture cookie to the isolated private API. Do not follow redirects.
     const response = await fetch('http://127.0.0.1:18081' + url.pathname + url.search, {
       method: req.method(),

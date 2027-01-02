@@ -122,7 +122,7 @@ it('uses the opaque download endpoint and refuses arbitrary artifact paths', asy
   const mock = vi
     .fn()
     .mockResolvedValueOnce(Response.json([{ kind: 'csv', artifact_id: id, size_bytes: 4 }]))
-    .mockResolvedValueOnce(new Response('data'))
+    .mockResolvedValueOnce(new Response('data', { headers: { 'Content-Type': 'text/csv; charset=utf-8' } }))
     .mockResolvedValueOnce(Response.json([{ kind: 'csv', artifact_id: '../private' }]))
   vi.stubGlobal('fetch', mock)
   expect((await fetchArtifact(runId, 'csv')).size).toBe(4)

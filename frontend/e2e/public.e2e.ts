@@ -52,6 +52,7 @@ test('preset simulator, persistent portfolio filters and loan timeline', async (
   await page.reload()
   await expect(page.getByLabel('State / territory')).toHaveValue('PR')
   await page.getByRole('link', { name: /Puerto Rico/ }).click()
+  await page.reload()
   await page.getByRole('button', { name: 'Score formulas' }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.keyboard.press('Escape')
@@ -175,4 +176,34 @@ test('brand and navigation fit the available width', async ({ page }) => {
     await expect(page.getByRole('link', { name: 'Experiments', exact: true })).toBeVisible()
     if (w <= 960) await menu.click()
   }
+})
+
+test('signed-out direct links, annual preview and JSON errors', async ({ page, request }) => {
+  const missing = await request.get('/api/no-such-route')
+  expect(missing.status()).toBe(404)
+  expect(missing.headers()['content-type']).toContain('application/json')
+  expect((await request.get('/api/auth/session')).ok()).toBe(true)
+  expect((await request.get('/api/catalog')).status()).toBe(403)
+  if (process.env.MPS_TEST_API) {
+    let sessions = 0
+    await page.route('**/api/auth/session', async route => {
+      sessions++
+      if (sessions === 1) return route.fulfill({ status: 503 })
+      if (sessions === 2) return route.fulfill({ contentType: 'text/html', body: '<html>Starting</html>' })
+      return route.continue()
+    })
+    await page.goto('/?snapshot=200912')
+    await expect(page.getByRole('status').filter({ hasText: /about a minute/ })).toBeVisible()
+    await expect(page.locator('#review tbody th')).toHaveCount(10)
+    expect(sessions).toBe(3)
+    await page.unroute('**/api/auth/session')
+  }
+  await page.goto('/map?snapshot=200912')
+  await expect(page.getByLabel('Map metric')).toBeVisible()
+  await expect(page.getByLabel('US state map')).toBeVisible()
+  await page.goto('/backtests')
+  await expect(page.getByRole('table', { name: 'Development annual capture' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Historical backtests' })).toBeVisible()
+  await fits(page)
 })
